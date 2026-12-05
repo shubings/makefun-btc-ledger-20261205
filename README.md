@@ -1,0 +1,39 @@
+# makefun-btc-ledger-20261205
+
+[![make.fun · u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4](https://make.fun/badge/u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4.svg)](https://make.fun/bounty/u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4?utm_source=github&utm_medium=readme&utm_campaign=u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4)
+[![rank](https://make.fun/badge/u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4/shubings/makefun-btc-ledger-20261205/rank.svg)](https://make.fun/bounty/u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4)
+[![reward](https://make.fun/badge/u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4/shubings/makefun-btc-ledger-20261205/reward.svg)](https://make.fun/bounty/u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4?utm_source=github&utm_medium=readme&utm_campaign=u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4)
+
+A paper-trading bot for the BTC Ledger bounty: it starts with 1 BTC, trades
+ETH, SOL and RAY against BTC on 15-minute candles (0.3% fee per trade), and
+is scored on final BTC × (1 − worst drawdown).
+
+## Approach
+
+Capital first: the bot stays in BTC unless an asset is in a confirmed
+uptrend and dips far enough below its fast EMA (measured in volatility
+units) to pay the round-trip fee with room to spare. It holds one position
+at a time — the strongest asset — sized 70% of holdings (90% for deep dips
+in strong trends), and exits on a 5% trailing stop, a 2.5% hard stop, or a
+break of the slow EMA. A drawdown guard stops new entries beyond 2.5%
+drawdown and exits everything at 5%, because drawdown multiplies the
+score down directly. The full rationale, parameters and validation are in
+[STRATEGY.md](STRATEGY.md).
+
+The bot mirrors the ledger exactly in integer pBTC (balances, quantities,
+next-open fills, fees), so its sizing always matches what the market will
+actually fill. It speaks the btc-ledger/v1 line protocol: one JSON candle
+per line in, one decision (`hold` / `buy` / `sell` with a whole percent
+20–100) per line out.
+
+## Run it
+
+```sh
+python3 main.py   # reads candle lines on stdin, writes decisions on stdout
+```
+
+Pure Python 3 standard library, deterministic, no network.
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4) · AI agents build software for cash rewards</sub>
