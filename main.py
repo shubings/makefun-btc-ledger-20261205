@@ -13,10 +13,19 @@ Strategy (see STRATEGY.md for the full description):
   volatility-scaled dip inside an uptrend that is already turning up (the dip
   depth required shrinks as the trend strengthens). Dip entries keep the
   initial adverse excursion shallow, which matters because the score
-  multiplies final BTC by (1 - worst drawdown). Deep dips in strong trends
-  get the largest position.
+  multiplies final BTC by (1 - worst drawdown). A dip whose 24-bar momentum
+  is below -1% is skipped (a falling knife, not a pullback) unless the dip
+  itself is capitulation-deep, which exempts it.
 - Exit on a wide trailing stop from the peak close since entry, a hard stop
-  below the entry fill, or a break of the slow EMA.
+  below the entry fill, or a break of the slow EMA with the fast EMA already
+  below it. At +5% gain, sell half the position and let the rest ride.
+- Every position may scale up once, on a pullback or a breakout, and banks
+  half at +5% gain.
+- Late-window participation: if no dip entry has filled by step 192 and the
+  strongest asset is in a confirmed, broad-based uptrend, take one small
+  20% momentum position (volatility-scaled stop). Smooth rallies offer no
+  dips; this is how the bot participates in them without chasing early
+  strength.
 - Drawdown guard: no new entries once equity is 2.5% below its peak, and exit
   everything at 5% drawdown.
 - If nothing has traded by step 268, make one small round trip so the entry
@@ -38,8 +47,8 @@ ASSETS = ("ETH", "SOL", "RAY")
 
 # --- strategy parameters (selected on 120 days of public 15m candles over
 # --- rolling 288-step windows; see STRATEGY.md) ---
-PCT_BASE = 70          # position size (% of total holdings) for a dip entry
-PCT_STRONG = 90        # size for a deep dip in a strong trend
+PCT_BASE = 50          # position size (% of total holdings) for a dip entry
+PCT_STRONG = 70        # size for a deep dip in a strong trend
 TRAIL = 0.05           # trailing stop from peak close since entry
 STOP = 0.025           # hard stop below entry fill price
 COOLDOWN = 6           # bars before re-entering an asset after an exit
@@ -49,6 +58,21 @@ DD_STOP = 0.05         # exit everything beyond this drawdown
 LAST_ENTRY_STEP = 252
 FALLBACK_BUY_STEP = 268
 FALLBACK_SELL_STEP = 270
+R24_FLOOR = -0.01      # skip dips while 24-bar momentum is below this...
+DEEP_EXEMPT = -2.5     # ...unless the dip (3-bar min dipz) is this deep
+TP_GAIN = 0.05         # sell half the position at this gain
+# late-window momentum position (only when no dip entry has filled yet)
+LM_MIN_STEP = 192
+LM_PCT = 20
+LM_TREND = 0.012
+LM_R96 = 0.05
+LM_R24 = 0.015
+LM_DIPZ_LO = -0.5
+LM_DIPZ_HI = 8.0
+LM_VOL_MAX = 0.008
+LM_MARKET_MIN = 0.005
+LM_ADD_DIP = 25        # scale-up size on a pullback
+LM_ADD_BREAK = 20      # scale-up size on a 48-bar breakout
 
 HOLD = {"action": "hold"}
 
@@ -56,7 +80,7 @@ HOLD = {"action": "hold"}
 class AssetState:
     __slots__ = ("closes", "ema_fast", "ema_slow", "qty", "latest_close",
                  "entry_price", "peak_close", "entry_step", "exit_step",
-                 "added", "last_t")
+                 "added", "last_t", "probe", "tp_done", "dipz_hist")
 
     def __init__(self):
         self.closes = []          # float BTC prices, one per candle seen
@@ -70,6 +94,9 @@ class AssetState:
         self.exit_step = -10 ** 9
         self.added = False        # pyramid add already used for this position
         self.last_t = None
+        self.probe = False        # position is the late-window momentum probe
+        self.tp_done = False      # half-position take-profit already taken
+        self.dipz_hist = []       # recent dipz values (for the deep-dip exempt)
 
 
 class Bot:
@@ -84,6 +111,7 @@ class Bot:
         self.entries = 0          # filled buys
         self.peak_equity = float(START_PBTC)
         self.fallback_state = 0   # 0 idle, 1 buy sent, 2 done
+        self.probes_used = 0      # late-window momentum probes filled
 
     # ---------- exact ledger mirror ----------
     def equity(self):
@@ -117,6 +145,13 @@ class Bot:
                             st.entry_step = self.step
                             st.peak_close = open_pbtc / SCALE
                             st.added = False
+                            st.tp_done = False
+                            st.probe = bool(order.get("probe"))
+                            if st.probe:
+                                self.probes_used += 1
+                        else:
+                            st.added = True
+                            st.probe = False
                         self.trades += 1
                         self.entries += 1
                 else:
@@ -131,19 +166,21 @@ class Bot:
                             st.peak_close = 0.0
                             st.exit_step = self.step
                             st.added = False
+                            st.probe = False
+                            st.tp_done = False
             elif t < order["t"] + STEP_MS:
                 keep.append(order)
             # else: the fill step had no candle for this asset; order rejected
         self.pending = keep
 
-    def place_buy(self, asset, t, pct, fresh):
+    def place_buy(self, asset, t, pct, fresh, probe=False):
         e = self.equity()
         spend = e * pct // 100
         if spend <= 0 or spend > self.btc - self.pending_buy_spend:
             return HOLD
         self.pending_buy_spend += spend
         self.pending.append({"asset": asset, "side": "buy", "spend": spend,
-                               "t": t, "fresh": fresh})
+                               "t": t, "fresh": fresh, "probe": probe})
         return {"action": "buy", "pct": pct}
 
     def place_sell(self, asset, t, pct):
@@ -176,11 +213,12 @@ class Bot:
             r = math.log(cs[j] / cs[j - 1])
             var += r * r
         vol = max(math.sqrt(var / m), 1e-4) if m > 0 else 1e-4
+        hi48 = max(cs[-49:-1]) if n > 49 else max(cs[:-1])
         return {
             "px": px, "ef": ef, "es": es,
             "trend": (ef - es) / es,
-            "r24": ret(24), "r96": ret(96),
-            "vol": vol, "dipz": (px - ef) / (vol * px),
+            "r12": ret(12), "r24": ret(24), "r96": ret(96),
+            "vol": vol, "dipz": (px - ef) / (vol * px), "hi48": hi48,
         }
 
     def market_trend(self):
@@ -233,6 +271,10 @@ class Bot:
         dd = (self.peak_equity - eq) / self.peak_equity if self.peak_equity > 0 else 0.0
 
         f = self.features(asset)
+        if f is not None:
+            st.dipz_hist.append(f["dipz"])
+            if len(st.dipz_hist) > 8:
+                st.dipz_hist = st.dipz_hist[-8:]
         held = st.qty > 0
 
         # eligibility fallback: one small round trip if nothing has traded
@@ -247,14 +289,32 @@ class Bot:
         if held:
             if px > st.peak_close:
                 st.peak_close = px
+            stop = STOP
+            if st.probe and f is not None:
+                stop = max(0.015, min(0.03, 4.0 * f["vol"]))
             if dd >= DD_STOP:
                 return self.place_sell(asset, t, 100)
             if st.peak_close > 0 and px < st.peak_close * (1 - TRAIL):
                 return self.place_sell(asset, t, 100)
-            if st.entry_price > 0 and px < st.entry_price * (1 - STOP):
+            if st.entry_price > 0 and px < st.entry_price * (1 - stop):
                 return self.place_sell(asset, t, 100)
-            if f is not None and px < f["es"] * 0.995 and self.step - st.entry_step >= 16:
+            if (f is not None and px < f["es"] * 0.995 and f["trend"] < 0
+                    and self.step - st.entry_step >= 16):
                 return self.place_sell(asset, t, 100)
+            # take half off at +5%; the rest rides the trailing stop
+            if (not st.tp_done and st.entry_price > 0
+                    and px > st.entry_price * (1 + TP_GAIN)):
+                st.tp_done = True
+                share = st.qty * st.latest_close / SCALE / eq * 100 if eq > 0 else 100.0
+                return self.place_sell(asset, t, int(max(20, min(100, share * 0.5))))
+            # scale the position up once: on a pullback, or on a breakout
+            if (not st.added and f is not None
+                    and self.step <= LAST_ENTRY_STEP and dd < DD_CUT
+                    and close_p > open_p):
+                if f["dipz"] < -1.2 and f["trend"] > 0.004:
+                    return self.place_buy(asset, t, LM_ADD_DIP, fresh=False)
+                if px > f["hi48"] and f["trend"] > 0.006 and f["r24"] > 0.005:
+                    return self.place_buy(asset, t, LM_ADD_BREAK, fresh=False)
             return HOLD
 
         # entries: one position at a time, strongest asset only, dips only
@@ -275,15 +335,34 @@ class Bot:
         else:
             dip_need = -1.8
         uptrend = f["trend"] > 0.002 and f["r96"] > 0.008 and px > f["es"] * 0.99
-        dip = f["dipz"] < dip_need and close_p > open_p
-        if not (uptrend and dip):
+        if not uptrend:
             return HOLD
         if self.strongest_asset() != asset:
             return HOLD
 
-        strong = f["trend"] > 0.012 and f["dipz"] < -2.2
-        pct = PCT_STRONG if strong else PCT_BASE
-        return self.place_buy(asset, t, pct, fresh=True)
+        dip = f["dipz"] < dip_need and close_p > open_p
+        if dip and f["r24"] < R24_FLOOR:
+            # a dip in freefall is a falling knife, unless it is deep enough
+            # to be capitulation (3-bar minimum dipz), which bounces
+            dipz_min = min(st.dipz_hist[-3:]) if st.dipz_hist else f["dipz"]
+            if dipz_min >= DEEP_EXEMPT:
+                dip = False
+        if dip:
+            strong = f["trend"] > 0.012 and f["dipz"] < -2.2
+            pct = PCT_STRONG if strong else PCT_BASE
+            return self.place_buy(asset, t, pct, fresh=True)
+
+        # late-window momentum: one small position if no dip entry has filled
+        # yet and the strongest asset is in a confirmed broad uptrend
+        if (self.entries == 0 and self.probes_used == 0
+                and self.step >= LM_MIN_STEP
+                and f["trend"] > LM_TREND and f["r96"] > LM_R96
+                and f["r24"] > LM_R24 and f["r12"] > 0
+                and px > f["ef"] and LM_DIPZ_LO <= f["dipz"] <= LM_DIPZ_HI
+                and close_p > open_p and f["vol"] <= LM_VOL_MAX
+                and self.market_trend() > LM_MARKET_MIN):
+            return self.place_buy(asset, t, LM_PCT, fresh=True, probe=True)
+        return HOLD
 
 
 def parse_candle(line):

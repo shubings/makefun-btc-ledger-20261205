@@ -1,4 +1,4 @@
-# Strategy: dip-entry trend rider with a drawdown guard
+# Strategy: selective dip-entry trend rider with late-window participation
 
 The bot trades ETH, SOL and RAY against BTC on 15-minute candles, starting
 from 1 BTC of paper money. The score is final BTC × (1 − worst drawdown), so
@@ -25,12 +25,12 @@ Per asset, from closes only (high/low are widened ratio extremes and volume
 is always 0, so neither is used):
 
 - EMA24 and EMA96; trend = (EMA24 − EMA96) / EMA96.
-- Momentum: 24-bar and 96-bar close returns.
+- Momentum: 12-bar, 24-bar and 96-bar close returns.
 - Volatility: root-mean-square of the last 32 log returns.
 - Dip depth: dipz = (close − EMA24) / (vol × close), the distance below the
   fast EMA in per-bar volatility units.
 
-## Entry
+## Entry: dips inside uptrends, with a falling-knife filter
 
 One position at a time, in the single strongest asset (ranked by
 3 × trend + 96-bar momentum), and only on a dip inside an uptrend:
@@ -42,23 +42,63 @@ One position at a time, in the single strongest asset (ranked by
   (−1.8 normally, −1.2 when trend > 0.5%, −0.6 when trend > 1.0% and
   96-bar momentum > 3%), with the candle closing up (close > open) so the
   dip is already turning.
-- Size: 70% of total holdings, or 90% for a deep dip (dipz < −2.2) in a
-  strong trend (trend > 1.2%).
+- Falling-knife filter: a dip whose 24-bar momentum is below −1% is
+  skipped — in the validation data those entries are the main source of
+  losing round trips — unless the dip itself is capitulation-deep (the
+  3-bar minimum dipz below −2.5), which exempts it: capitulation dips
+  inside uptrends bounce, orderly pullbacks that are still accelerating
+  down do not.
+- Size: 50% of total holdings, or 70% for a deep dip (dipz < −2.2) in a
+  strong trend (trend > 1.2%). Smaller than the first version's 70/90:
+  drawdown scales with size while the score multiplies by (1 − drawdown),
+  and the scale-up below rebuilds exposure in positions that work.
 
 Buying dips rather than chasing strength keeps the initial adverse
 excursion — and therefore the worst drawdown — shallow, while the uptrend
-gate keeps the bot out of falling knives.
+gate and the falling-knife filter keep the bot out of trends that are
+actually breaking.
+
+## Scale-up
+
+Once per position, the bot adds on confirmation: +25% of holdings if price
+dips again (dipz < −1.2, trend > 0.4%, candle closing up), or +20% on a
+breakout (close above the prior 48-bar high, trend > 0.6%, 24-bar momentum
+> 0.5%). Adds happen only before step 252 and only while drawdown is under
+the 2.5% guard. Entry price is the quantity-weighted average of fills.
 
 ## Exit
 
+- Take-profit: at +5% over the weighted entry price, sell half the
+  position; the rest rides the trailing stop. Banking half converts part
+  of the gain into final BTC that no later drawdown can multiply away.
 - Trailing stop: sell all when the close falls 5% below the highest close
   since entry.
-- Hard stop: sell all 2.5% below the entry fill price.
-- Trend break: sell all when the close falls below 0.995 × EMA96 after at
-  least 16 bars in the position.
+- Hard stop: sell all 2.5% below the entry fill price (the late-window
+  probe below uses a volatility-scaled stop instead).
+- Trend break: sell all when the close falls below 0.995 × EMA96 with the
+  EMA24 already below the EMA96, after at least 16 bars in the position.
+  Requiring the fast EMA to agree avoids exits on one-bar wicks through
+  the slow EMA in intact uptrends.
 - Drawdown guard: no new entries while equity is more than 2.5% below its
   peak; exit everything at 5% drawdown. A 6-bar cooldown follows each exit,
   entries stop after step 252, and at most 12 entries are made.
+
+## Late-window participation
+
+Smooth, persistent rallies offer no qualifying dips, and a dip-only bot
+sits them out (in the practice window the first version traded only its
+eligibility fallback). So if no dip entry has filled by step 192 and the
+strongest asset is in a confirmed, broad-based uptrend — trend > 1.2%,
+96-bar momentum > 5%, 24-bar momentum > 1.5%, 12-bar momentum positive,
+close above EMA24 and closing up, volatility at most 0.8% per bar, and the
+average trend across the three assets above 0.5% — the bot takes one small
+20% momentum position. It carries a volatility-scaled stop
+(clamp(4 × vol, 1.5%, 3%)) and the same trailing/trend-break exits, and it
+can scale up once like any position. The no-prior-entry condition matters:
+the probe never displaces or blocks a dip entry, it only fills windows the
+dip rules leave empty. Probes taken earlier in the window, or without the
+no-prior-entry condition, tested worse — they chase strength into
+pullbacks and crowd out better dip entries.
 
 ## Eligibility fallback
 
@@ -71,14 +111,19 @@ entry with a bare 1.0.
 
 Parameters were selected on 120 days of public 15-minute candles (OKX
 BTC/ETH/SOL/RAY vs USDT, re-quoted in BTC the same way the harness quotes
-them) over 235 rolling 288-step windows, scored with an exact replica of
-the market rules. Naive trend-following and the kit's one-candle momentum
-baseline lost heavily to fees and drawdown (medians 0.60–0.97); the
-dip-entry rider was the most robust family (median 0.984, 6.8% of windows
-above 1.03, worst drawdown median 1.7%). On the kit's practice window the
-bot scores 0.9960 (final BTC 0.9980, worst drawdown 0.20%, 2 trades): the
-practice window is a smooth alt rally with almost no qualifying dips, so
-the eligibility fallback is what trades. The bot is deterministic (the
-local grader's two executions reproduce byte for byte), uses only the
+them) over rolling 288-step windows, scored with an exact replica of the
+market rules, and the shipped bot was verified to reproduce the simulator's
+scores exactly on sampled windows. Against the first version on the same
+238 windows: median score 0.9929 vs 0.9825, windows above 1.0: 13.9% vs
+10.1%, above 1.03: 7.6% vs 6.7%, above 1.06: 5.5% vs 4.2%, 10th-percentile
+score 0.9530 vs 0.9448, median worst drawdown 1.6% vs 1.7%. The gains hold
+on a denser 475-window set and in both halves of the sample; the
+falling-knife filter is the largest single contributor (it removes the
+median losing entry), followed by the smaller base size with scale-ups.
+On the kit's practice window the bot scores 1.0047 (final BTC 1.0123, worst
+drawdown 0.74%, 2 trades): the practice window is a smooth alt rally with
+no qualifying dips, so the late-window probe is what trades — a 20% ETH
+position at step 245 plus a breakout scale-up, held to the end. The bot is
+deterministic (two executions reproduce byte for byte), uses only the
 Python standard library, and answers every input line — malformed lines,
 missing candles and gaps included — with exactly one decision line.

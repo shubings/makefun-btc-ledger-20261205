@@ -12,13 +12,17 @@ is scored on final BTC × (1 − worst drawdown).
 
 Capital first: the bot stays in BTC unless an asset is in a confirmed
 uptrend and dips far enough below its fast EMA (measured in volatility
-units) to pay the round-trip fee with room to spare. It holds one position
-at a time — the strongest asset — sized 70% of holdings (90% for deep dips
-in strong trends), and exits on a 5% trailing stop, a 2.5% hard stop, or a
-break of the slow EMA. A drawdown guard stops new entries beyond 2.5%
-drawdown and exits everything at 5%, because drawdown multiplies the
-score down directly. The full rationale, parameters and validation are in
-[STRATEGY.md](STRATEGY.md).
+units) to pay the round-trip fee with room to spare — and not while the
+dip is still accelerating down, unless it is capitulation-deep. It holds
+one position at a time — the strongest asset — sized 50% of holdings (70%
+for deep dips in strong trends), scales up once on a pullback or breakout,
+banks half at +5%, and exits on a 5% trailing stop, a 2.5% hard stop, or a
+confirmed break of the slow EMA. If a smooth rally offers no dips at all,
+one small late-window momentum position (20%, only when no dip entry has
+filled) keeps the bot participating. A drawdown guard stops new entries
+beyond 2.5% drawdown and exits everything at 5%, because drawdown
+multiplies the score down directly. The full rationale, parameters and
+validation are in [STRATEGY.md](STRATEGY.md).
 
 The bot mirrors the ledger exactly in integer pBTC (balances, quantities,
 next-open fills, fees), so its sizing always matches what the market will
