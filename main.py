@@ -21,7 +21,7 @@ Strategy (see STRATEGY.md for the full description):
   below it. At +5% gain, sell half the position and let the rest ride.
 - Every position may scale up once, on a pullback or a breakout, and banks
   half at +5% gain.
-- Late-window participation: if no dip entry has filled by step 192 and the
+- Late-window participation: if no dip entry has filled by step 156 and the
   strongest asset is in a confirmed, broad-based uptrend, take one small
   20% momentum position (volatility-scaled stop). Smooth rallies offer no
   dips; this is how the bot participates in them without chasing early
@@ -47,9 +47,9 @@ ASSETS = ("ETH", "SOL", "RAY")
 
 # --- strategy parameters (selected on 120 days of public 15m candles over
 # --- rolling 288-step windows; see STRATEGY.md) ---
-PCT_BASE = 50          # position size (% of total holdings) for a dip entry
-PCT_STRONG = 70        # size for a deep dip in a strong trend
-TRAIL = 0.05           # trailing stop from peak close since entry
+PCT_BASE = 45          # position size (% of total holdings) for a dip entry
+PCT_STRONG = 65        # size for a deep dip in a strong trend
+TRAIL = 0.045          # trailing stop from peak close since entry
 STOP = 0.025           # hard stop below entry fill price
 COOLDOWN = 6           # bars before re-entering an asset after an exit
 MAX_ENTRIES = 12
@@ -62,7 +62,7 @@ R24_FLOOR = -0.01      # skip dips while 24-bar momentum is below this...
 DEEP_EXEMPT = -2.5     # ...unless the dip (3-bar min dipz) is this deep
 TP_GAIN = 0.05         # sell half the position at this gain
 # late-window momentum position (only when no dip entry has filled yet)
-LM_MIN_STEP = 192
+LM_MIN_STEP = 156
 LM_PCT = 20
 LM_TREND = 0.012
 LM_R96 = 0.05
@@ -329,11 +329,11 @@ class Bot:
 
         # the dip depth required shrinks as the trend strengthens
         if f["trend"] > 0.010 and f["r96"] > 0.03:
-            dip_need = -0.6
+            dip_need = -0.7
         elif f["trend"] > 0.005:
-            dip_need = -1.2
+            dip_need = -1.3
         else:
-            dip_need = -1.8
+            dip_need = -1.9
         uptrend = f["trend"] > 0.002 and f["r96"] > 0.008 and px > f["es"] * 0.99
         if not uptrend:
             return HOLD

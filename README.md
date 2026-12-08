@@ -14,9 +14,9 @@ Capital first: the bot stays in BTC unless an asset is in a confirmed
 uptrend and dips far enough below its fast EMA (measured in volatility
 units) to pay the round-trip fee with room to spare — and not while the
 dip is still accelerating down, unless it is capitulation-deep. It holds
-one position at a time — the strongest asset — sized 50% of holdings (70%
+one position at a time — the strongest asset — sized 45% of holdings (65%
 for deep dips in strong trends), scales up once on a pullback or breakout,
-banks half at +5%, and exits on a 5% trailing stop, a 2.5% hard stop, or a
+banks half at +5%, and exits on a 4.5% trailing stop, a 2.5% hard stop, or a
 confirmed break of the slow EMA. If a smooth rally offers no dips at all,
 one small late-window momentum position (20%, only when no dip entry has
 filled) keeps the bot participating. A drawdown guard stops new entries

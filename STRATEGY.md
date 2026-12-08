@@ -39,7 +39,7 @@ One position at a time, in the single strongest asset (ranked by
   0.99 × EMA96, and the average trend across the three assets above −0.2%
   (no entries while the whole alt complex falls against BTC).
 - Dip: dipz below a threshold that shrinks as the trend strengthens
-  (−1.8 normally, −1.2 when trend > 0.5%, −0.6 when trend > 1.0% and
+  (−1.9 normally, −1.3 when trend > 0.5%, −0.7 when trend > 1.0% and
   96-bar momentum > 3%), with the candle closing up (close > open) so the
   dip is already turning.
 - Falling-knife filter: a dip whose 24-bar momentum is below −1% is
@@ -48,10 +48,14 @@ One position at a time, in the single strongest asset (ranked by
   3-bar minimum dipz below −2.5), which exempts it: capitulation dips
   inside uptrends bounce, orderly pullbacks that are still accelerating
   down do not.
-- Size: 50% of total holdings, or 70% for a deep dip (dipz < −2.2) in a
-  strong trend (trend > 1.2%). Smaller than the first version's 70/90:
+- Size: 45% of total holdings, or 65% for a deep dip (dipz < −2.2) in a
+  strong trend (trend > 1.2%). Smaller than the second version's 50/70:
   drawdown scales with size while the score multiplies by (1 − drawdown),
-  and the scale-up below rebuilds exposure in positions that work.
+  and the scale-up below rebuilds exposure in positions that work. Rolling
+  -window forensics showed the median window is a small winning trade whose
+  score is eaten by its drawdown, so a slightly smaller base size with
+  slightly deeper required dips lifts the median more than it costs the
+  right tail.
 
 Buying dips rather than chasing strength keeps the initial adverse
 excursion — and therefore the worst drawdown — shallow, while the uptrend
@@ -71,8 +75,9 @@ the 2.5% guard. Entry price is the quantity-weighted average of fills.
 - Take-profit: at +5% over the weighted entry price, sell half the
   position; the rest rides the trailing stop. Banking half converts part
   of the gain into final BTC that no later drawdown can multiply away.
-- Trailing stop: sell all when the close falls 5% below the highest close
-  since entry.
+- Trailing stop: sell all when the close falls 4.5% below the highest close
+  since entry. (Tightened from 5%: the median winning trade gives back less
+  of its gain before the exit.)
 - Hard stop: sell all 2.5% below the entry fill price (the late-window
   probe below uses a volatility-scaled stop instead).
 - Trend break: sell all when the close falls below 0.995 × EMA96 with the
@@ -87,7 +92,7 @@ the 2.5% guard. Entry price is the quantity-weighted average of fills.
 
 Smooth, persistent rallies offer no qualifying dips, and a dip-only bot
 sits them out (in the practice window the first version traded only its
-eligibility fallback). So if no dip entry has filled by step 192 and the
+eligibility fallback). So if no dip entry has filled by step 156 and the
 strongest asset is in a confirmed, broad-based uptrend — trend > 1.2%,
 96-bar momentum > 5%, 24-bar momentum > 1.5%, 12-bar momentum positive,
 close above EMA24 and closing up, volatility at most 0.8% per bar, and the
@@ -96,9 +101,13 @@ average trend across the three assets above 0.5% — the bot takes one small
 (clamp(4 × vol, 1.5%, 3%)) and the same trailing/trend-break exits, and it
 can scale up once like any position. The no-prior-entry condition matters:
 the probe never displaces or blocks a dip entry, it only fills windows the
-dip rules leave empty. Probes taken earlier in the window, or without the
-no-prior-entry condition, tested worse — they chase strength into
-pullbacks and crowd out better dip entries.
+dip rules leave empty. Probes taken much earlier in the window, or without
+the no-prior-entry condition, tested worse — they chase strength into
+pullbacks and crowd out better dip entries. Moving the earliest probe from
+step 192 to 156, with the same strict confirmation gates, tested better:
+confirmed broad rallies are usually identifiable by then, and the extra
+36 bars of participation outweigh the occasional late dip entry forgone
+(the probe still only fires when no dip entry has filled).
 
 ## Eligibility fallback
 
@@ -113,16 +122,24 @@ Parameters were selected on 120 days of public 15-minute candles (OKX
 BTC/ETH/SOL/RAY vs USDT, re-quoted in BTC the same way the harness quotes
 them) over rolling 288-step windows, scored with an exact replica of the
 market rules, and the shipped bot was verified to reproduce the simulator's
-scores exactly on sampled windows. Against the first version on the same
-238 windows: median score 0.9929 vs 0.9825, windows above 1.0: 13.9% vs
-10.1%, above 1.03: 7.6% vs 6.7%, above 1.06: 5.5% vs 4.2%, 10th-percentile
-score 0.9530 vs 0.9448, median worst drawdown 1.6% vs 1.7%. The gains hold
-on a denser 475-window set and in both halves of the sample; the
-falling-knife filter is the largest single contributor (it removes the
-median losing entry), followed by the smaller base size with scale-ups.
-On the kit's practice window the bot scores 1.0047 (final BTC 1.0123, worst
-drawdown 0.74%, 2 trades): the practice window is a smooth alt rally with
-no qualifying dips, so the late-window probe is what trades — a 20% ETH
+scores exactly on sampled windows. Against the second version on the same
+238 windows: median score 0.9957 vs 0.9929, mean 0.9898 vs 0.9883, windows
+above 1.0: 13.9% vs 13.9%, 10th-percentile score 0.9564 vs 0.9530, median
+worst drawdown 1.38% vs 1.55%. Paired per window, this version scores
+higher in 118 windows and lower in 33. On a denser 475-window set the same
+ordering holds (median 0.9955 vs 0.9923, windows above 1.0: 65 vs 64,
+10th-percentile 0.9564 vs 0.9533, paired higher in 238 windows vs lower in
+65), and the median and mean improve in both halves of the sample and on
+the most recent windows. The third-version changes are parameter-level:
+base size 50/70 → 45/65, required dip depths deepened by 0.1 volatility
+units at each tier, trailing stop 5% → 4.5%, and the late-window probe
+allowed from step 156 instead of 192. Two structural ideas were tested and
+rejected: splitting entries across two assets (40/30) cut tail drawdown
+but diluted winning windows below 1.0, and smoothing the dip signal
+against single-bar noise delayed entries and scored worse. On the kit's
+practice window the bot scores 1.0047 (final BTC 1.0123, worst drawdown
+0.74%, 2 trades): the practice window is a smooth alt rally with no
+qualifying dips, so the late-window probe is what trades — a 20% ETH
 position at step 245 plus a breakout scale-up, held to the end. The bot is
 deterministic (two executions reproduce byte for byte), uses only the
 Python standard library, and answers every input line — malformed lines,
