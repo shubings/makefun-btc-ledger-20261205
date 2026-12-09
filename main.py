@@ -11,7 +11,11 @@ Strategy (see STRATEGY.md for the full description):
   holdings E valued at latest closes. Every sizing decision uses that mirror.
 - Stay in BTC by default. Enter only the single strongest asset, and only on a
   volatility-scaled dip inside an uptrend that is already turning up (the dip
-  depth required shrinks as the trend strengthens). Dip entries keep the
+  depth required shrinks as the trend strengthens), and only while the
+  average trend across the three assets is at least +0.3%: dips taken while
+  the broader alt complex is flat-to-falling against BTC are the main source
+  of losing round trips, so breadth must confirm the single-asset signal.
+  Dip entries keep the
   initial adverse excursion shallow, which matters because the score
   multiplies final BTC by (1 - worst drawdown). A dip whose 24-bar momentum
   is below -1% is skipped (a falling knife, not a pullback) unless the dip
@@ -60,6 +64,7 @@ FALLBACK_BUY_STEP = 268
 FALLBACK_SELL_STEP = 270
 R24_FLOOR = -0.01      # skip dips while 24-bar momentum is below this...
 DEEP_EXEMPT = -2.5     # ...unless the dip (3-bar min dipz) is this deep
+MARKET_MIN = 0.003     # entries need the 3-asset average trend at least this
 TP_GAIN = 0.05         # sell half the position at this gain
 # late-window momentum position (only when no dip entry has filled yet)
 LM_MIN_STEP = 156
@@ -69,7 +74,7 @@ LM_R96 = 0.05
 LM_R24 = 0.015
 LM_DIPZ_LO = -0.5
 LM_DIPZ_HI = 8.0
-LM_VOL_MAX = 0.008
+LM_VOL_MAX = 0.006
 LM_MARKET_MIN = 0.005
 LM_ADD_DIP = 25        # scale-up size on a pullback
 LM_ADD_BREAK = 20      # scale-up size on a 48-bar breakout
@@ -324,7 +329,7 @@ class Bot:
             return HOLD
         if any(self.assets[a].qty > 0 for a in ASSETS):
             return HOLD
-        if self.market_trend() < -0.002:
+        if self.market_trend() < MARKET_MIN:
             return HOLD
 
         # the dip depth required shrinks as the trend strengthens

@@ -13,7 +13,9 @@ is scored on final BTC × (1 − worst drawdown).
 Capital first: the bot stays in BTC unless an asset is in a confirmed
 uptrend and dips far enough below its fast EMA (measured in volatility
 units) to pay the round-trip fee with room to spare — and not while the
-dip is still accelerating down, unless it is capitulation-deep. It holds
+dip is still accelerating down, unless it is capitulation-deep, and not
+while the broader alt complex is flat-to-falling against BTC (the
+three-asset average trend must be at least +0.3%). It holds
 one position at a time — the strongest asset — sized 45% of holdings (65%
 for deep dips in strong trends), scales up once on a pullback or breakout,
 banks half at +5%, and exits on a 4.5% trailing stop, a 2.5% hard stop, or a

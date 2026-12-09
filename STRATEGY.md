@@ -36,8 +36,13 @@ One position at a time, in the single strongest asset (ranked by
 3 × trend + 96-bar momentum), and only on a dip inside an uptrend:
 
 - Uptrend gate: trend > 0.2%, 96-bar momentum > 0.8%, close above
-  0.99 × EMA96, and the average trend across the three assets above −0.2%
-  (no entries while the whole alt complex falls against BTC).
+  0.99 × EMA96, and the average trend across the three assets at least
+  +0.3%: breadth must confirm the single-asset signal. Earlier versions
+  only required the average to stay above −0.2%; raising the bar to +0.3%
+  was the single largest improvement found in the fourth-version search —
+  dips bought while the broader alt complex is flat-to-falling against
+  BTC are the main source of losing round trips, and skipping them lifts
+  the median window and cuts median drawdown at the same time.
 - Dip: dipz below a threshold that shrinks as the trend strengthens
   (−1.9 normally, −1.3 when trend > 0.5%, −0.7 when trend > 1.0% and
   96-bar momentum > 3%), with the candle closing up (close > open) so the
@@ -95,7 +100,7 @@ sits them out (in the practice window the first version traded only its
 eligibility fallback). So if no dip entry has filled by step 156 and the
 strongest asset is in a confirmed, broad-based uptrend — trend > 1.2%,
 96-bar momentum > 5%, 24-bar momentum > 1.5%, 12-bar momentum positive,
-close above EMA24 and closing up, volatility at most 0.8% per bar, and the
+close above EMA24 and closing up, volatility at most 0.6% per bar, and the
 average trend across the three assets above 0.5% — the bot takes one small
 20% momentum position. It carries a volatility-scaled stop
 (clamp(4 × vol, 1.5%, 3%)) and the same trailing/trend-break exits, and it
@@ -136,7 +141,27 @@ units at each tier, trailing stop 5% → 4.5%, and the late-window probe
 allowed from step 156 instead of 192. Two structural ideas were tested and
 rejected: splitting entries across two assets (40/30) cut tail drawdown
 but diluted winning windows below 1.0, and smoothing the dip signal
-against single-bar noise delayed entries and scored worse. On the kit's
+against single-bar noise delayed entries and scored worse.
+
+The fourth version changes two gates and nothing else: the market-breadth
+requirement for dip entries rises from −0.2% to +0.3% average trend, and
+the late-window probe's volatility cap tightens from 0.8% to 0.6% per bar
+(probes taken in noisier tape give back their gains to the
+volatility-scaled stop). Each change was confirmed on its own against the
+third version, and the combination was confirmed again as a new
+challenger: on 475 denser windows, median score 0.9974 vs 0.9955, windows
+above 1.0: 75 vs 65, 10th-percentile 0.9605 vs 0.9564, median worst
+drawdown 0.88% vs 1.38%, paired higher in 107 windows vs lower in 14; on
+950 windows, median 0.9973 vs 0.9955 and 149 windows above 1.0 vs 131.
+Both halves of the sample improve (the weaker half's median rises from
+0.9844 to 0.9971), the most recent windows do not regress, and
+neighboring parameter values (breadth +0.25%/+0.35%, volatility cap
+0.5%/0.7%) also beat the third version, so the choice sits on a plateau
+rather than a spike. Ideas tested and rejected this round include
+disabling the breakout scale-up (better drawdown but fewer windows above
+1.0 when combined), requiring the dip to be recovering versus the
+previous bar, and smaller probe sizes (orders below 20% are rejected by
+the market, so the probe cannot shrink). On the kit's
 practice window the bot scores 1.0047 (final BTC 1.0123, worst drawdown
 0.74%, 2 trades): the practice window is a smooth alt rally with no
 qualifying dips, so the late-window probe is what trades — a 20% ETH
